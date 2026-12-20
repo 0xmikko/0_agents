@@ -1,7 +1,8 @@
-"""Connection regressions against the real HTTP server entrypoint, on an OS port."""
+"""Regressions against the real HTTP server entrypoint, on an OS port."""
 
 import http.client
 import importlib.util
+import re
 import socket
 import socketserver
 import tempfile
@@ -97,6 +98,38 @@ class ServerConnectionsTest(unittest.TestCase):
             self.assertEqual(client.recv(1), b"", "idle connection was not closed")
         except TimeoutError:
             self.fail("server kept an idle connection open for more than 12 seconds")
+
+    def served_page(self):
+        connection = http.client.HTTPConnection(*self.address, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/dev/example")
+        return connection.getresponse().read().decode("utf-8")
+
+    # @test-id: tst_agent_unit_mdurl_003
+    # @scenario: scn_mdurl_phone_001
+    # @covers: markdown-server/server.py::CSS
+    # @deterministic: yes; served stylesheet only
+    # @fixtures: temporary Markdown document; no external services
+    def test_tst_agent_unit_mdurl_003_phone_column_overrides_the_desktop_one(self):
+        css = self.served_page()
+        desktop = re.search(r"([^{}]*)\{[^{}]*max-width: 1400px", css).group(1)
+        phone = css.split("@media (max-width: 640px) {", 1)[1]
+        column = re.search(r"([^{}]*)\{[^{}]*width: 100% !important", phone)
+        self.assertIsNotNone(column, "the phone layout does not set a full-width column")
+        # Both rules are !important, so the phone one needs the strongest desktop selector.
+        strongest = "html body article#grip-content.markdown-body"
+        self.assertIn(strongest, desktop)
+        self.assertEqual(column.group(1).strip(), strongest)
+
+    # @test-id: tst_agent_unit_mdurl_004
+    # @scenario: scn_mdurl_phone_002
+    # @covers: markdown-server/server.py::PAGE
+    # @deterministic: yes; served head only
+    # @fixtures: temporary Markdown document; no external services
+    def test_tst_agent_unit_mdurl_004_page_opts_out_of_night_mode_recolouring(self):
+        head = self.served_page().split("</head>", 1)[0]
+        self.assertIn('<meta name="darkreader-lock">', head)
+        self.assertIn('<meta name="color-scheme" content="dark">', head)
 
 
 if __name__ == "__main__":

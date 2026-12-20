@@ -68,6 +68,9 @@ html body .markdown-body {
   padding-bottom: 0.3em;
   margin-top: 1.5em;
 }
+/* a long hash or path wraps instead of widening the page; diagram labels keep mermaid's own measuring */
+.markdown-body { overflow-wrap: break-word; }
+.markdown-body .mermaid { overflow-wrap: normal; }
 .markdown-body code { word-break: break-word; }
 
 /* tables */
@@ -89,17 +92,6 @@ html body .markdown-body {
 .markdown-body table tr { background: #0d1117; }
 .markdown-body table tr:nth-child(2n) { background: #161b22; }
 .markdown-body table th { background: #161b22; font-weight: 600; }
-
-/* phones */
-@media (max-width: 640px) {
-  .markdown-body {
-    width: calc(100% - 16px) !important;
-    margin: 8px auto !important;
-    padding: 16px !important;
-    font-size: 15px !important;
-  }
-  .markdown-body table { font-size: 13px !important; }
-}
 
 /* dark theme */
 html, body { background: #0d1117 !important; color: #c9d1d9 !important; }
@@ -172,6 +164,27 @@ body, .markdown-body, article, main {
 .mdurl-index ul { list-style: none; padding: 0; }
 .mdurl-index li { padding: 6px 0; border-bottom: 1px solid #21262d; }
 .mdurl-index .user { color: #8b949e; font-size: 0.85em; }
+
+/* phones and small tablets: a wide diagram keeps readable labels and scrolls inside its box */
+@media (max-width: 960px) {
+  .mermaid { overflow-x: auto; }
+  .mermaid svg { min-width: calc(var(--natural-width) * 0.6); }
+}
+
+/* phones: the text takes the whole screen; the selector has to outweigh the desktop column */
+@media (max-width: 640px) {
+  html body article#grip-content.markdown-body {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 12px 16px 32px !important;
+  }
+  .markdown-body > :first-child { margin-top: 0.5em; }
+  .markdown-body code { padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .markdown-body pre { padding: 10px 12px; }
+  .markdown-body table { font-size: 14px; }
+  .markdown-body table th, .markdown-body table td { padding: 6px 10px; }
+  .mermaid { padding: 8px; }
+}
 """
 
 PAGE = """<!doctype html>
@@ -179,6 +192,9 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<!-- The page is already dark: Dark Reader (Brave's Night Mode) would paint light boxes under light labels. -->
+<meta name="darkreader-lock">
 <title>{title}</title>
 <style>{css}</style>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
@@ -216,8 +232,13 @@ PAGE = """<!doctype html>
         }},
         classDiagram: {{ fontSize: 18 }}
       }});
-      var p = window.mermaid.run({{ querySelector: '.mermaid' }});
-      if (p && typeof p.catch === 'function') p.catch(function (e) {{ console.error('mermaid.run failed:', e); }});
+      window.mermaid.run({{ querySelector: '.mermaid' }})
+        .catch(function (e) {{ console.error('mermaid.run failed:', e); }})
+        .then(function () {{
+          document.querySelectorAll('.mermaid svg').forEach(function (svg) {{
+            svg.style.setProperty('--natural-width', svg.viewBox.baseVal.width + 'px');
+          }});
+        }});
     }} catch (e) {{ console.error('mermaid init/run threw:', e); }}
   }}
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
