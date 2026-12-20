@@ -182,7 +182,11 @@ body, .markdown-body, article, main {
   .markdown-body code { padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   .markdown-body pre { padding: 10px 12px; }
   .markdown-body table { font-size: 14px; }
-  .markdown-body table th, .markdown-body table td { padding: 6px 10px; }
+  /* words stay whole and long cells keep a readable width; the table scrolls inside its own frame */
+  .markdown-body table th, .markdown-body table td { padding: 6px 10px; overflow-wrap: break-word; }
+  .markdown-body table code { word-break: normal; }
+  .markdown-body table .long-cell { min-width: 11em; overflow-wrap: anywhere; }
+  .markdown-body table .long-cell code { word-break: break-word; }
   .mermaid { padding: 8px; }
 }
 """
@@ -204,6 +208,9 @@ PAGE = """<!doctype html>
 {body}
 </article>
 <script>
+document.querySelectorAll('.markdown-body th, .markdown-body td').forEach(function (cell) {{
+  if (cell.textContent.trim().length > 24) cell.classList.add('long-cell');
+}});
 (function () {{
   function run() {{
     if (!window.mermaid) return;
