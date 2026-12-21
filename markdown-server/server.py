@@ -262,6 +262,41 @@ document.querySelectorAll('.markdown-body th, .markdown-body td').forEach(functi
 # Match fenced ```mermaid blocks before letting the markdown lib touch them.
 MERMAID_RE = re.compile(r"```mermaid\s*\n(.*?)\n```", re.DOTALL)
 
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# A closing fence carries nothing after its backticks or tildes.
+CLOSING_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+LIST_ITEM_RE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+# As on GitHub, only a bullet or an ordered list starting at 1 can interrupt a paragraph.
+LIST_START_RE = re.compile(r"^ {0,3}(?:[-*+]|1[.)])[ \t]+\S")
+
+
+def separate_lists(md_text: str) -> str:
+    """Put a blank line before a list written right under a line of text.
+
+    GitHub starts a list there; python-markdown folds it into the paragraph above.
+    Fenced code keeps its lines as typed.
+    """
+    out: list[str] = []
+    fence = ""
+    in_list = False
+    previous = ""
+    for line in md_text.split("\n"):
+        if fence:
+            closing = CLOSING_FENCE_RE.match(line)
+            if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
+                fence = ""
+        elif FENCE_RE.match(line):
+            fence = FENCE_RE.match(line).group(1)
+        elif LIST_ITEM_RE.match(line) and (in_list or not previous.strip() or LIST_START_RE.match(line)):
+            if not in_list and previous.strip():
+                out.append("")
+            in_list = True
+        elif line.strip() and not line[:1].isspace() and not previous.strip():
+            in_list = False
+        out.append(line)
+        previous = line
+    return "\n".join(out)
+
 
 def render_markdown(md_text: str) -> str:
     """Convert markdown to HTML, preserving mermaid blocks as <div class=mermaid>."""
@@ -271,7 +306,7 @@ def render_markdown(md_text: str) -> str:
         placeholders.append(m.group(1))
         return f"MERMAID{len(placeholders) - 1}"
 
-    pre = MERMAID_RE.sub(stash, md_text)
+    pre = separate_lists(MERMAID_RE.sub(stash, md_text))
     body = markdown.markdown(
         pre,
         extensions=[

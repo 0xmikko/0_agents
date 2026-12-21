@@ -16,7 +16,7 @@ class ServerConnectionsTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        root = Path(self.temp.name)
+        root = self.root = Path(self.temp.name)
         (root / "dev").mkdir()
         (root / "dev" / "example.md").write_text(
             "# Connection test\n\n```mermaid\ngraph LR\nA --> B\n```\n",
@@ -99,10 +99,10 @@ class ServerConnectionsTest(unittest.TestCase):
         except TimeoutError:
             self.fail("server kept an idle connection open for more than 12 seconds")
 
-    def served_page(self):
+    def served_page(self, slug="example"):
         connection = http.client.HTTPConnection(*self.address, timeout=3)
         self.addCleanup(connection.close)
-        connection.request("GET", "/dev/example")
+        connection.request("GET", f"/dev/{slug}")
         return connection.getresponse().read().decode("utf-8")
 
     # @test-id: tst_agent_unit_mdurl_003
@@ -130,6 +130,27 @@ class ServerConnectionsTest(unittest.TestCase):
         head = self.served_page().split("</head>", 1)[0]
         self.assertIn('<meta name="darkreader-lock">', head)
         self.assertIn('<meta name="color-scheme" content="dark">', head)
+
+    # @test-id: tst_agent_unit_mdurl_005
+    # @scenario: scn_mdurl_lists_001
+    # @covers: markdown-server/server.py::render_markdown
+    # @deterministic: yes; served document body only
+    # @fixtures: temporary Markdown document; no external services
+    def test_tst_agent_unit_mdurl_005_list_right_under_text_is_a_list(self):
+        (self.root / "dev" / "lists.md").write_text(
+            "They differ in two ways:\n- **First:** one\n- second\n\n"
+            "Steps:\n1. start\n2. finish\n\n"
+            "````\nkept as typed:\n```python\nexample:\n- not a list\n```\n````\n",
+            encoding="utf-8",
+        )
+        body = self.served_page("lists").split("<article", 1)[1]
+        self.assertIn("<p>They differ in two ways:</p>", body)
+        self.assertIn("<li><strong>First:</strong> one</li>", body)
+        self.assertIn("<li>second</li>", body)
+        self.assertIn("<li>start</li>", body)
+        self.assertIn("<li>finish</li>", body)
+        self.assertIn("example:\n- not a list", body)
+        self.assertEqual(body.count("<li>"), 4)
 
 
 if __name__ == "__main__":
