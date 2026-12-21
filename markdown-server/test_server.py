@@ -152,6 +152,45 @@ class ServerConnectionsTest(unittest.TestCase):
         self.assertIn("example:\n- not a list", body)
         self.assertEqual(body.count("<li>"), 4)
 
+    # @test-id: tst_agent_unit_mdurl_006
+    # @scenario: scn_mdurl_lists_002
+    # @covers: markdown-server/server.py::render_markdown
+    # @deterministic: yes; served document body only
+    # @fixtures: temporary Markdown document; no external services
+    def test_tst_agent_unit_mdurl_006_two_space_sublists_nest_as_on_github(self):
+        (self.root / "dev" / "nested.md").write_text(
+            "- **Parent:** one\n  - child\n    - grandchild\n\n  A paragraph of the parent.\n- next\n\n"
+            "1. **Case A:** first\n   - `10:05` detail\n2. second\n",
+            encoding="utf-8",
+        )
+        body = self.served_page("nested").split("<article", 1)[1]
+        # Compare the list structure only: GitHub itself wraps the items of the loose first list in <p>.
+        flat = re.sub(r"\s+|</?p>", "", body)
+        self.assertIn(
+            "<ul><li><strong>Parent:</strong>one<ul><li>child<ul><li>grandchild</li></ul></li></ul>"
+            "Aparagraphoftheparent.</li><li>next</li></ul>",
+            flat,
+        )
+        self.assertIn("<ol><li><strong>CaseA:</strong>first<ul><li><code>10:05</code>detail</li></ul></li><li>second</li></ol>", flat)
+
+    # @test-id: tst_agent_unit_mdurl_007
+    # @scenario: scn_mdurl_lists_003
+    # @covers: markdown-server/server.py::render_markdown
+    # @deterministic: yes; served document body only
+    # @fixtures: temporary Markdown document; no external services
+    def test_tst_agent_unit_mdurl_007_markdown_inside_details_is_rendered(self):
+        (self.root / "dev" / "details.md").write_text(
+            "<details>\n<summary>Verification scenarios</summary>\n\n- Step 1 `build`\n- Step 2\n\n</details>\n\n"
+            "```html\n<details>\n- kept as typed\n```\n",
+            encoding="utf-8",
+        )
+        body = self.served_page("details").split("<article", 1)[1]
+        flat = re.sub(r"\s+", "", body)
+        self.assertIn("<summary>Verificationscenarios</summary><ul><li>Step1<code>build</code></li><li>Step2</li></ul></details>", flat)
+        code = body.split("<pre", 1)[1].split("</pre>", 1)[0]
+        self.assertIn("- kept as typed", code)
+        self.assertNotIn("markdown", code)
+
 
 if __name__ == "__main__":
     unittest.main()

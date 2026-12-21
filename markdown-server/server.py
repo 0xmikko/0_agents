@@ -262,37 +262,70 @@ document.querySelectorAll('.markdown-body th, .markdown-body td').forEach(functi
 # Match fenced ```mermaid blocks before letting the markdown lib touch them.
 MERMAID_RE = re.compile(r"```mermaid\s*\n(.*?)\n```", re.DOTALL)
 
-FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 # A closing fence carries nothing after its backticks or tildes.
-CLOSING_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
-LIST_ITEM_RE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+CLOSING_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*$")
+ITEM_RE = re.compile(r"^[ \t]*([-*+]|\d{1,9}[.)])([ \t]+)\S")
 # As on GitHub, only a bullet or an ordered list starting at 1 can interrupt a paragraph.
 LIST_START_RE = re.compile(r"^ {0,3}(?:[-*+]|1[.)])[ \t]+\S")
+DETAILS_RE = re.compile(r"^([ \t]*<details)(?![^>]*\bmarkdown=)(?=[\s>])")
+INDENT_UNIT = 4
 
 
-def separate_lists(md_text: str) -> str:
-    """Put a blank line before a list written right under a line of text.
+def indent_width(line: str) -> int:
+    return len(line[: len(line) - len(line.lstrip(" \t"))].expandtabs(INDENT_UNIT))
 
-    GitHub starts a list there; python-markdown folds it into the paragraph above.
-    Fenced code keeps its lines as typed.
+
+def with_indent(line: str, width: int) -> str:
+    return " " * max(width, 0) + line.lstrip(" \t")
+
+
+def as_github_reads_it(md_text: str) -> str:
+    """Rewrite what GitHub reads differently into the form python-markdown expects.
+
+    GitHub starts a list right under a line of text and nests an item under the first
+    character of its parent's text; python-markdown needs a blank line before a list
+    and four spaces for each level. GitHub renders markdown inside <details>;
+    python-markdown does so only for a tag marked markdown="1". Fenced code keeps its
+    lines, moved with its item.
     """
     out: list[str] = []
-    fence = ""
-    in_list = False
+    fence, fence_shift = "", 0
+    items: list[int] = []  # text column of each open list item, outermost first
+    loose_text = False  # a paragraph inside an item, after a blank line
     previous = ""
     for line in md_text.split("\n"):
         if fence:
             closing = CLOSING_FENCE_RE.match(line)
             if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
                 fence = ""
-        elif FENCE_RE.match(line):
-            fence = FENCE_RE.match(line).group(1)
-        elif LIST_ITEM_RE.match(line) and (in_list or not previous.strip() or LIST_START_RE.match(line)):
-            if not in_list and previous.strip():
+            out.append(with_indent(line, indent_width(line) + fence_shift) if fence_shift and line.strip() else line)
+            previous = line
+            continue
+        width = indent_width(line)
+        item = ITEM_RE.match(line)
+        if items and line.strip() and not item and width < items[0] and not previous.strip():
+            items, loose_text = [], False
+        if item and (items or width <= 3) and (items or not previous.strip() or LIST_START_RE.match(line)):
+            if previous.strip() and (not items or loose_text):
                 out.append("")
-            in_list = True
-        elif line.strip() and not line[:1].isspace() and not previous.strip():
-            in_list = False
+            while items and width < items[-1]:
+                items.pop()
+            new_width = INDENT_UNIT * len(items)
+            items.append(width + len(item.group(1)) + min(len(item.group(2).expandtabs(INDENT_UNIT)), 4))
+            loose_text = False
+            line = with_indent(line, new_width)
+        elif items and line.strip() and width >= items[0]:
+            depth = sum(1 for column in items if column <= width)
+            new_width = INDENT_UNIT * depth + width - items[depth - 1]
+            loose_text = loose_text or not previous.strip()
+            if FENCE_RE.match(line):
+                fence, fence_shift = FENCE_RE.match(line).group(1), new_width - width
+            line = with_indent(line, new_width)
+        elif FENCE_RE.match(line) and width <= 3:
+            fence, fence_shift = FENCE_RE.match(line).group(1), 0
+        if not fence:
+            line = DETAILS_RE.sub(r'\1 markdown="1"', line)
         out.append(line)
         previous = line
     return "\n".join(out)
@@ -306,7 +339,7 @@ def render_markdown(md_text: str) -> str:
         placeholders.append(m.group(1))
         return f"MERMAID{len(placeholders) - 1}"
 
-    pre = separate_lists(MERMAID_RE.sub(stash, md_text))
+    pre = as_github_reads_it(MERMAID_RE.sub(stash, md_text))
     body = markdown.markdown(
         pre,
         extensions=[
@@ -316,6 +349,7 @@ def render_markdown(md_text: str) -> str:
             "toc",
             "sane_lists",
             "attr_list",
+            "md_in_html",
         ],
         extension_configs={"codehilite": {"guess_lang": False, "css_class": "codehilite"}},
     )
